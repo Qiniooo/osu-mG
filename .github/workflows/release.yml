@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows-amd64
+            exe: osu-mG.exe
+            cgo: "0"
+          - os: ubuntu-latest
+            label: linux-amd64
+            exe: osu-mG
+            cgo: "1"
+          - os: macos-latest
+            label: macos-arm64
+            exe: osu-mG
+            cgo: "1"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev libasound2-dev
+      - name: Build
+        env:
+          CGO_ENABLED: ${{ matrix.cgo }}
+        run: go build -trimpath -ldflags "-s -w" -o dist/${{ matrix.exe }} .
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/${{ matrix.exe }} -DestinationPath osu-mG-v1.0.0-${{ matrix.label }}.zip
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        run: tar -czf osu-mG-v1.0.0-${{ matrix.label }}.tar.gz -C dist ${{ matrix.exe }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: osu-mG-v1.0.0-${{ matrix.label }}.*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: osu!mG v1.0.0
+          files: dist/*
+          body: |
+            osu!mG — an osu!mania player and game written in Go.
+
+            ## Highlights
+            - Playback mode: drop in an .osz, pick a difficulty, pause / seek / speed control
+            - Game mode: 4K–7K configurable keys, judgement windows, hold head/tail judgement, combo, score, accuracy, HP, results grading, audio offset calibration
+            - Skin support: skin.ini [Mania] section, @2x assets, .osk import, built-in bar / circle / arrow / ellipse skins
+            - CLI: info / analyze / validate subcommands with JSON output for beatmap libraries
+            - WASM embed build: playable in the browser, iframe + postMessage control API
+
+            ## Downloads
+            - Windows (amd64): osu-mG-v1.0.0-windows-amd64.zip
+            - Linux (amd64): osu-mG-v1.0.0-linux-amd64.tar.gz
+            - macOS (Apple Silicon): osu-mG-v1.0.0-macos-arm64.tar.gz
+
+            Thanks to Elon Musk and xAI Grok Bot.
